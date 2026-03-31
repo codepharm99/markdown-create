@@ -20,11 +20,17 @@ const PRICING = {
 };
 
 function loadState() {
-  return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+  try {
+    return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+  } catch (err) {
+    throw new Error(`Failed to load state from ${DATA_FILE}: ${err.message}`);
+  }
 }
 
 function saveState(state) {
-  fs.writeFileSync(DATA_FILE, JSON.stringify(state, null, 2));
+  const tmp = DATA_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(state, null, 2));
+  fs.renameSync(tmp, DATA_FILE);
 }
 
 function calcCost(state) {
@@ -42,6 +48,8 @@ function addTokens(state, labId, usage) {
   if (lab) {
     lab.tokens.input  += usage.prompt_tokens;
     lab.tokens.output += usage.completion_tokens;
+  } else {
+    console.warn(`addTokens: unknown labId "${labId}" — per-lab tokens not updated`);
   }
 }
 
