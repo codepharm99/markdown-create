@@ -1,2 +1,18 @@
-.env
+# Environment
+.env*
+!.env.example
+
+# Dependencies
 node_modules/
+
+# Generated output (may contain sensitive or large content)
+output/
+
+# Logs
+*.log
+logs/
+npm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
