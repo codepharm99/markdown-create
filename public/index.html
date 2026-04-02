@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="kk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lab Generator</title>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f0f2f5; color: #333; height: 100vh; display: flex; flex-direction: column; }
+
+    /* HEADER */
+    #header {
+      background: #1a1a2e; color: #fff; padding: 10px 20px;
+      display: flex; align-items: center; gap: 24px; flex-shrink: 0;
+    }
+    #header h1 { font-size: 16px; font-weight: 700; color: #58a6ff; margin-right: 8px; }
+    .stat { text-align: center; }
+    .stat-val { font-size: 18px; font-weight: 700; }
+    .stat-lbl { font-size: 10px; color: #8b949e; }
+    .stat-val.green { color: #3fb950; }
+    .stat-val.orange { color: #f0883e; }
+    .stat-val.blue { color: #58a6ff; }
+    .stat-val.red { color: #f85149; }
+    #progress-bar-wrap {
+      flex: 1; background: #30363d; border-radius: 6px; height: 10px;
+      position: relative; overflow: hidden; cursor: default;
+    }
+    #progress-bar-wrap:hover #progress-tooltip { opacity: 1; }
+    #pb-approved   { position:absolute; left:0; top:0; height:100%; background:#3fb950; transition: width 0.6s cubic-bezier(.4,0,.2,1); border-radius:6px 0 0 6px; }
+    #pb-review     { position:absolute; top:0; height:100%; background:#f0883e; transition: left 0.6s cubic-bezier(.4,0,.2,1), width 0.6s cubic-bezier(.4,0,.2,1); }
+    #pb-generating { position:absolute; top:0; height:100%; background:#58a6ff; transition: left 0.6s cubic-bezier(.4,0,.2,1), width 0.6s cubic-bezier(.4,0,.2,1);
+      background: repeating-linear-gradient(90deg, #58a6ff 0px, #58a6ff 8px, #3a7fd4 8px, #3a7fd4 16px);
+      background-size: 32px 100%; animation: slide 1s linear infinite;
+    }
+    @keyframes slide { from { background-position: 0 0; } to { background-position: 32px 0; } }
+    @keyframes spin  { to { transform: rotate(360deg); } }
+    #progress-tooltip {
+      opacity: 0; transition: opacity 0.2s;
+      position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+      background: #1a1a2e; color: #fff; font-size: 11px; padding: 4px 10px;
+      border-radius: 6px; white-space: nowrap; pointer-events: none; z-index: 10;
+    }
+    #progress-label { font-size: 11px; color: #8b949e; white-space: nowrap; }
+    .queue-btn { padding: 6px 14px; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 13px; }
+    .queue-btn.start { background: #238636; color: #fff; }
+    .queue-btn.pause { background: #f0883e; color: #fff; }
+    .btn-generate-now { padding: 8px 20px; background: #6e40c9; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; }
+    .btn-generate-now:hover { background: #5a32a3; }
+
+    /* LAYOUT */
+    #main { display: flex; flex: 1; overflow: hidden; }
+
+    /* LEFT PANEL */
+    #left { width: 280px; background: #fff; border-right: 1px solid #d0d7de; display: flex; flex-direction: column; flex-shrink: 0; }
+    #filters { padding: 10px; border-bottom: 1px solid #d0d7de; display: flex; flex-wrap: wrap; gap: 4px; }
+    .filter-btn { padding: 3px 10px; border: 1px solid #d0d7de; background: #f6f8fa; border-radius: 12px; font-size: 12px; cursor: pointer; }
+    .filter-btn.active { background: #0969da; color: #fff; border-color: #0969da; }
+    #lab-list { overflow-y: auto; flex: 1; }
+    .track-header { padding: 7px 12px; background: #1a1a2e; color: #58a6ff; font-size: 11px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; }
+    .class-header { padding: 6px 12px; background: #f6f8fa; border-bottom: 1px solid #d0d7de; display: flex; justify-content: space-between; align-items: center; }
+    .class-header span:first-child { font-size: 13px; font-weight: 700; color: #1a1a2e; }
+    .class-count { font-size: 11px; color: #8b949e; }
+    .topic-header { padding: 4px 12px 4px 18px; font-size: 11px; color: #6e40c9; font-weight: 600; background: #f5f0ff; border-left: 3px solid #6e40c9; border-bottom: 1px solid #ede9ff; }
+    .lab-item {
+      padding: 7px 12px 7px 24px; cursor: pointer; border-bottom: 1px solid #f0f2f5;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .lab-item:hover { background: #f6f8fa; }
+    .lab-item.active { background: #dbeafe; }
+    .lab-status { font-size: 14px; flex-shrink: 0; }
+    .lab-info { flex: 1; min-width: 0; }
+    .lab-title { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .lab-meta { font-size: 10px; color: #8b949e; }
+
+    /* RIGHT PANEL */
+    #right { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+    #preview-header { padding: 12px 20px; background: #fff; border-bottom: 1px solid #d0d7de; display: flex; align-items: center; gap: 12px; }
+    #preview-title { font-weight: 700; font-size: 15px; flex: 1; }
+    .tab-btn { padding: 4px 14px; border: 1px solid #d0d7de; background: #f6f8fa; border-radius: 6px; cursor: pointer; font-size: 13px; }
+    .tab-btn.active { background: #0969da; color: #fff; border-color: #0969da; }
+    #preview-content { flex: 1; overflow-y: auto; padding: 24px; }
+    .markdown-body { max-width: 800px; line-height: 1.7; }
+    .markdown-body h1 { font-size: 22px; margin-bottom: 12px; }
+    .markdown-body h2 { font-size: 16px; margin-top: 20px; margin-bottom: 8px; color: #0969da; }
+    .markdown-body ul, .markdown-body ol { padding-left: 20px; margin: 8px 0; }
+    .markdown-body li:has(input[type="checkbox"]) { list-style-type: none; }
+    .markdown-body li input[type="checkbox"] { margin: 0 8px 0 -20px; vertical-align: middle; }
+    .markdown-body ul:has(input[type="checkbox"]) { padding-left: 20px; }
+    .markdown-body code { background: #f6f8fa; padding: 2px 5px; border-radius: 3px; font-size: 13px; }
+    .markdown-body pre { background: #f6f8fa; padding: 12px; border-radius: 6px; overflow-x: auto; margin: 10px 0; }
+    .markdown-body pre code { background: none; padding: 0; }
+    #preview-actions { padding: 12px 20px; background: #fff; border-top: 1px solid #d0d7de; display: flex; gap: 8px; }
+    .btn-approve { padding: 8px 20px; background: #238636; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; }
+    .btn-regen { padding: 8px 20px; background: #fff; color: #cf222e; border: 1px solid #cf222e; border-radius: 6px; cursor: pointer; font-weight: 600; }
+    .btn-approve:hover { background: #2ea043; }
+    .btn-regen:hover { background: #fff5f5; }
+
+    /* REVIEW MODAL */
+    #review-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:100; align-items:center; justify-content:center; }
+    #review-overlay.open { display:flex; }
+    #review-modal { background:#fff; border-radius:12px; padding:24px; width:480px; max-width:95vw; box-shadow:0 8px 32px rgba(0,0,0,0.2); }
+    #review-modal h3 { font-size:15px; font-weight:700; margin-bottom:16px; }
+    .review-row { display:flex; align-items:flex-start; gap:10px; margin-bottom:10px; }
+    .review-label { font-size:11px; color:#8b949e; width:80px; flex-shrink:0; padding-top:2px; }
+    .review-stars { color:#f0883e; font-size:13px; flex-shrink:0; width:60px; }
+    .review-comment { font-size:12px; color:#333; flex:1; }
+    .review-summary { background:#f6f8fa; border-radius:6px; padding:10px; font-size:12px; margin:12px 0; line-height:1.6; }
+    .review-suggestion { background:#fff8f0; border:1px solid #f0883e; border-radius:6px; padding:10px; font-size:12px; margin-bottom:14px; line-height:1.6; }
+    .review-actions { display:flex; gap:8px; justify-content:flex-end; }
+    .btn-review { padding: 8px 16px; background: #6e40c9; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; font-size:13px; }
+    .btn-review:hover { background: #5a32a3; }
+
+    /* REGEN PANEL */
+    #regen-panel { padding: 16px 20px; background: #fff8f0; border-top: 2px solid #f0883e; }
+    #regen-panel h3 { font-size: 14px; margin-bottom: 10px; color: #953800; }
+    .tag-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .tag { padding: 4px 12px; border: 1px solid #d0d7de; background: #fff; border-radius: 12px; font-size: 12px; cursor: pointer; }
+    .tag.selected { background: #fff3cd; border-color: #f0883e; }
+    #regen-comment { width: 100%; padding: 8px; border: 1px solid #d0d7de; border-radius: 6px; font-size: 13px; resize: vertical; min-height: 60px; font-family: inherit; }
+    #regen-actions { display: flex; gap: 8px; margin-top: 10px; }
+    #btn-regen-submit { padding: 8px 20px; background: #cf222e; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; }
+    #btn-regen-submit:disabled { background: #d0d7de; cursor: not-allowed; }
+    #btn-regen-cancel { padding: 8px 20px; background: #fff; border: 1px solid #d0d7de; border-radius: 6px; cursor: pointer; }
+
+    #empty-state { display: flex; align-items: center; justify-content: center; flex: 1; color: #8b949e; font-size: 15px; }
+  </style>
+</head>
+<body>
+
+<!-- HEADER -->
+<div id="header">
+  <h1>Lab Generator</h1>
+  <div class="stat"><div class="stat-val blue" id="s-generated">0/60</div><div class="stat-lbl">сгенерировано</div></div>
+  <div class="stat"><div class="stat-val orange" id="s-review">0</div><div class="stat-lbl">на ревью</div></div>
+  <div class="stat"><div class="stat-val green" id="s-approved">0</div><div class="stat-lbl">одобрено</div></div>
+  <div class="stat"><div class="stat-val red" id="s-error">0</div><div class="stat-lbl">ошибки</div></div>
+  <div class="stat"><div class="stat-val" id="s-cost">$0.00</div><div class="stat-lbl">потрачено</div></div>
+  <span id="progress-label">0%</span>
+  <div id="progress-bar-wrap">
+    <div id="pb-approved"></div>
+    <div id="pb-review"></div>
+    <div id="pb-generating"></div>
+    <div id="progress-tooltip"></div>
+  </div>
+  <button id="queue-btn-iot" class="queue-btn start" onclick="toggleQueue('iot')">▶ IoT</button>
+  <button onclick="runBatchReview('iot')" class="queue-btn" style="background:#3a1f6e;color:#fff;">🔍 IoT</button>
+  <button id="queue-btn-ai"  class="queue-btn start" onclick="toggleQueue('ai')">▶ AI</button>
+  <button onclick="runBatchReview('ai')"  class="queue-btn" style="background:#3a1f6e;color:#fff;">🔍 AI</button>
+</div>
+
+<!-- MAIN -->
+<div id="main">
+
+  <!-- LEFT: lab list -->
+  <div id="left">
+    <div id="filters">
+      <button class="filter-btn active" onclick="setFilter('all', this)">Все</button>
+      <button class="filter-btn" onclick="setFilter('iot', this)">IoT</button>
+      <button class="filter-btn" onclick="setFilter('ai', this)">AI</button>
+      <button class="filter-btn" onclick="setFilter('9', this)">9кл</button>
+      <button class="filter-btn" onclick="setFilter('10', this)">10кл</button>
+      <button class="filter-btn" onclick="setFilter('11', this)">11кл</button>
+      <button class="filter-btn" onclick="setFilter('review', this)">👁 Ревью</button>
+      <button class="filter-btn" onclick="setFilter('error', this)">❌ Ошибки</button>
+      <button id="batch-delete-btn" style="padding: 3px 10px; background: #fff; color: #cf222e; border: 1px solid #cf222e; border-radius: 12px; font-size: 11px; cursor: pointer; display: none;" onclick="deleteSelected()">🗑 Стереть выбранные</button>
+    </div>
+    <div id="lab-list"></div>
+  </div>
+
+  <!-- RIGHT: preview -->
+  <div id="right">
+    <div id="empty-state">Выбери лабораторку слева</div>
+    <div id="preview-area" style="display:none; flex-direction:column; flex:1; overflow:hidden;">
+      <div id="preview-header">
+        <div id="preview-title"></div>
+        <button class="tab-btn active" id="tab-method" onclick="switchTab('method')">method.md</button>
+        <button class="tab-btn" id="tab-practice" onclick="switchTab('practice')">practice.md</button>
+        <a href="/api/export" style="padding:6px 12px;background:#0969da;color:#fff;border-radius:6px;font-size:12px;text-decoration:none;">⬇ ZIP</a>
+      </div>
+      <div id="preview-content"><div class="markdown-body" id="md-body"></div></div>
+      <div id="preview-actions">
+        <button id="btn-generate-now" class="btn-generate-now" onclick="generateNow()" style="display:none;">▶ Сейчас</button>
+        <button class="btn-approve" onclick="approveLab()">✓ Одобрить</button>
+        <button class="btn-review" onclick="runReview()">🔍 Ревью</button>
+        <button class="btn-regen" onclick="showRegenPanel()">↺ Регенерировать</button>
+        <button id="btn-reset" style="padding: 8px 12px; background: #fff; color: #8b949e; border: 1px solid #d0d7de; border-radius: 6px; cursor: pointer; font-weight: 600;" onclick="resetLab()">🗑 Удалить результат</button>
+      </div>
+      <div id="regen-panel" style="display:none;">
+        <h3>↺ Что не так?</h3>
+        <div class="tag-list">
+          <span class="tag" onclick="toggleTag(this)" data-tag="Слишком короткий">📏 Слишком короткий</span>
+          <span class="tag" onclick="toggleTag(this)" data-tag="Плохой казахский">🇰🇿 Плохой казахский</span>
+          <span class="tag" onclick="toggleTag(this)" data-tag="Не по теме">❌ Не по теме</span>
+          <span class="tag" onclick="toggleTag(this)" data-tag="Нет Wokwi">🔧 Нет Wokwi</span>
+          <span class="tag" onclick="toggleTag(this)" data-tag="Мало теории">📚 Мало теории</span>
+          <span class="tag" onclick="toggleTag(this)" data-tag="Не для класса">🎯 Не для класса</span>
+        </div>
+        <textarea id="regen-comment" placeholder="Опиши конкретно что не так..." oninput="checkRegenBtn()"></textarea>
+        <div id="regen-actions">
+          <button id="btn-regen-cancel" onclick="hideRegenPanel()">Отмена</button>
+          <button id="btn-regen-submit" disabled onclick="submitRegen()">↺ Регенерировать</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- BATCH REVIEW MODAL -->
+<div id="batch-review-overlay" onclick="closeBatchReview(event)" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:100;align-items:flex-start;justify-content:center;padding-top:40px;">
+  <div style="background:#fff;border-radius:12px;padding:24px;width:640px;max-width:95vw;max-height:80vh;display:flex;flex-direction:column;box-shadow:0 8px 32px rgba(0,0,0,0.2);">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
+      <h3 style="font-size:15px;font-weight:700;" id="batch-review-title">🔍 Массовый ревью</h3>
+      <button onclick="closeBatchReview()" style="background:none;border:none;font-size:18px;cursor:pointer;color:#8b949e;">✕</button>
+    </div>
+    <div id="batch-review-progress" style="font-size:12px;color:#8b949e;margin-bottom:8px;display:flex;align-items:center;gap:8px;">
+      <span id="batch-review-spinner" style="display:none;width:14px;height:14px;border:2px solid #8b949e;border-top-color:#58a6ff;border-radius:50%;animation:spin 0.7s linear infinite;flex-shrink:0;"></span>
+      <span id="batch-review-progress-text"></span>
+      <span id="batch-review-progressbar-wrap" style="flex:1;background:#30363d;border-radius:4px;height:6px;display:none;">
+        <span id="batch-review-progressbar" style="display:block;background:#58a6ff;height:6px;border-radius:4px;width:0%;transition:width 0.3s;"></span>
+      </span>
+    </div>
+    <div id="batch-review-autofix" style="display:none;margin-bottom:10px;">
+      <button id="btn-autofix" onclick="applyBatchFix()" style="padding:6px 16px;background:#cf222e;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:600;font-size:12px;">↺ Исправить все проблемные (<span id="autofix-count">0</span>)</button>
+    </div>
+    <div id="batch-review-list" style="overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:8px;"></div>
+  </div>
+</div>
+
+<!-- REVIEW MODAL -->
+<div id="review-overlay" onclick="closeReview(event)">
+  <div id="review-modal">
+    <h3>🔍 Мұғалім ревьюі</h3>
+    <div id="review-body"></div>
+    <div class="review-actions">
+      <button id="btn-review-close" style="padding:8px 16px;background:#fff;border:1px solid #d0d7de;border-radius:6px;cursor:pointer;" onclick="closeReview()">Жабу</button>
+      <button id="btn-review-apply" style="padding:8px 16px;background:#cf222e;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:600;" onclick="applyReview()">↺ Осы нұсқаумен регенерациялау</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let labs = [];
+let selectedId = null;
+let checkedIds = new Set();
+let activeTab = 'method';
+let filterVal = 'all';
+let queueRunning = { iot: false, ai: false };
+
+const STATUS_ICON = {
+  pending: '○', generating: '⟳', review: '👁', approved: '✓',
+  regenerating: '⟳', error: '❌',
+};
+
+// ── Polling ──────────────────────────────────────────────────────────────────
+async function pollStats() {
+  try {
+    const stats = await fetch('/api/stats').then(r => r.json());
+    document.getElementById('s-generated').textContent = `${stats.generated}/60`;
+    document.getElementById('s-review').textContent = stats.review;
+    document.getElementById('s-approved').textContent = stats.approved;
+    document.getElementById('s-error').textContent = stats.error;
+    document.getElementById('s-cost').textContent = `$${stats.costUsd.toFixed(2)}`;
+    const total = stats.total || 60;
+    const pApproved   = stats.approved / total * 100;
+    const pReview     = stats.review   / total * 100;
+    const generating  = labs.filter ? 0 : 0; // comes from lab list poll
+    const pGenerating = (queueRunning.iot || queueRunning.ai) ? 2 : 0; // pulse if running
+
+    document.getElementById('pb-approved').style.width   = `${pApproved}%`;
+    document.getElementById('pb-review').style.left      = `${pApproved}%`;
+    document.getElementById('pb-review').style.width     = `${pReview}%`;
+    document.getElementById('pb-generating').style.left  = `${pApproved + pReview}%`;
+    document.getElementById('pb-generating').style.width = `${pGenerating}%`;
+
+    const pct = Math.round(stats.approved / total * 100);
+    document.getElementById('progress-label').textContent = `${pct}%`;
+    document.getElementById('progress-tooltip').textContent =
+      `✓ ${stats.approved} одобрено · 👁 ${stats.review} ревью · ${stats.generated - stats.approved - stats.review} прочих · всего ${total}`;
+    queueRunning = stats.queueRunning;
+    const btnIot = document.getElementById('queue-btn-iot');
+    const btnAi  = document.getElementById('queue-btn-ai');
+    if (queueRunning.iot) { btnIot.textContent = '⏸ IoT'; btnIot.className = 'queue-btn pause'; }
+    else                  { btnIot.textContent = '▶ IoT'; btnIot.className = 'queue-btn start'; }
+    if (queueRunning.ai)  { btnAi.textContent  = '⏸ AI';  btnAi.className  = 'queue-btn pause'; }
+    else                  { btnAi.textContent  = '▶ AI';  btnAi.className  = 'queue-btn start'; }
+  } catch (e) {}
+}
+
+async function pollLabs() {
+  try {
+    const data = await fetch('/api/labs').then(r => r.json());
+    const oldLabs = labs;
+    labs = data;
+    renderList();
+    
+    // Refresh preview ONLY if status changed and it's the selected lab
+    if (selectedId) {
+      const oldLab = oldLabs.find(l => l.id === selectedId);
+      const newLab = labs.find(l => l.id === selectedId);
+      if (newLab && oldLab && newLab.status !== oldLab.status) {
+         if (['review', 'approved', 'error', 'pending'].includes(newLab.status)) {
+            loadPreview(selectedId, true); // true = background refresh
+         }
+      }
+    }
+  } catch (e) {}
+}
+
+setInterval(() => { pollStats(); pollLabs(); }, 2000);
+pollStats(); pollLabs();
+
+// ── List rendering ────────────────────────────────────────────────────────────
+function setFilter(val, el) {
+  filterVal = val;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  el.classList.add('active');
+  renderList();
+}
+
+function renderLabItem(l) {
+  return `
+    <div class="lab-item ${l.id === selectedId ? 'active' : ''}" onclick="handleItemClick(event, '${l.id}')">
+      <input type="checkbox" class="lab-checkbox" value="${l.id}" ${checkedIds.has(l.id) ? 'checked' : ''} onclick="toggleCheck(event, '${l.id}')">
+      <span class="lab-status">${STATUS_ICON[l.status] || '○'}</span>
+      <div class="lab-info">
+        <div class="lab-title">${l.title}</div>
+        <div class="lab-meta">#${l.labNumber}</div>
+      </div>
+    </div>`;
+}
+
+function renderList() {
+  const filtered = labs.filter(l => {
+    if (filterVal === 'all') return true;
+    if (filterVal === 'iot' || filterVal === 'ai') return l.track === filterVal;
+    if (filterVal === '9' || filterVal === '10' || filterVal === '11') return String(l.class) === filterVal;
+    if (filterVal === 'review') return l.status === 'review';
+    if (filterVal === 'error') return l.status === 'error';
+    return true;
+  });
+
+  const TRACK_LABEL = { iot: 'IoT (Arduino / ESP32)', ai: 'Жасанды интеллект' };
+  let html = '';
+
+  const tracks = [...new Set(filtered.map(l => l.track))];
+  for (const track of tracks) {
+    const trackLabs = filtered.filter(l => l.track === track);
+    html += `<div class="track-header">${TRACK_LABEL[track] || track}</div>`;
+
+    const classes = [...new Set(trackLabs.map(l => l.class))].sort((a, b) => a - b);
+    for (const cls of classes) {
+      const classLabs = trackLabs.filter(l => l.class === cls);
+      const labWord = classLabs.length === 1 ? 'зертхана' : 'зертхана';
+      html += `<div class="class-header"><span>Сынып ${cls}</span><span class="class-count">${classLabs.length} ${labWord}</span></div>`;
+
+      // Preserve original topic order from labs array
+      const seenTopics = [];
+      for (const l of classLabs) {
+        if (!seenTopics.includes(l.topic)) seenTopics.push(l.topic);
+      }
+      for (const topic of seenTopics) {
+        html += `<div class="topic-header">${topic}</div>`;
+        html += classLabs.filter(l => l.topic === topic).map(renderLabItem).join('');
+      }
+    }
+  }
+
+  document.getElementById('lab-list').innerHTML = html;
+  updateBatchButton();
+}
+
+function toggleCheck(event, id) {
+  event.stopPropagation();
+  if (event.target.checked) checkedIds.add(id);
+  else checkedIds.delete(id);
+  updateBatchButton();
+}
+
+function handleItemClick(event, id) {
+  if (event.target.classList.contains('lab-checkbox')) return;
+  loadPreview(id);
+}
+
+function updateBatchButton() {
+  const btn = document.getElementById('batch-delete-btn');
+  btn.style.display = checkedIds.size > 0 ? 'inline-block' : 'none';
+  if (checkedIds.size > 0) {
+    btn.textContent = `🗑 Стереть выбранные (${checkedIds.size})`;
+  }
+}
+
+async function deleteSelected() {
+  const ids = Array.from(checkedIds);
+  if (ids.length === 0) return;
+  if (!confirm(`Стереть результаты для ${ids.length} работ? Они вернутся в статус "Очередь".`)) return;
+
+  await fetch('/api/labs/batch-reset', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+  });
+  checkedIds.clear();
+  await pollLabs();
+  if (selectedId && ids.includes(selectedId)) {
+    loadPreview(selectedId);
+  }
+}
+
+// ── Preview ───────────────────────────────────────────────────────────────────
+async function loadPreview(id, isRefresh = false) {
+  selectedId = id;
+  if (!isRefresh) {
+    renderList();
+    hideRegenPanel();
+  }
+
+  const lab = await fetch(`/api/labs/${id}`).then(r => r.json());
+  document.getElementById('empty-state').style.display = 'none';
+  document.getElementById('preview-area').style.display = 'flex';
+  document.getElementById('preview-title').textContent = `${lab.title} · ${lab.track.toUpperCase()} ${lab.class}кл`;
+  renderTab(lab);
+
+  // Show/hide action buttons based on status
+  const actions = document.getElementById('preview-actions');
+  actions.style.display = ['review', 'approved', 'error', 'pending'].includes(lab.status) ? 'flex' : 'none';
+  const btnNow = document.getElementById('btn-generate-now');
+  btnNow.style.display = ['pending', 'error'].includes(lab.status) ? 'inline-block' : 'none';
+  document.querySelector('.btn-approve').style.display = ['review', 'approved'].includes(lab.status) ? 'inline-block' : 'none';
+  document.querySelector('.btn-regen').style.display   = ['review', 'approved'].includes(lab.status) ? 'inline-block' : 'none';
+  document.getElementById('btn-reset').style.display   = ['review', 'approved', 'error'].includes(lab.status) ? 'inline-block' : 'none';
+}
+
+function switchTab(tab) {
+  activeTab = tab;
+  document.getElementById('tab-method').classList.toggle('active', tab === 'method');
+  document.getElementById('tab-practice').classList.toggle('active', tab === 'practice');
+  if (selectedId) {
+    fetch(`/api/labs/${selectedId}`).then(r => r.json()).then(lab => renderTab(lab));
+  }
+}
+
+function renderTab(lab) {
+  const content = activeTab === 'method' ? lab.method : lab.practice;
+  const body = document.getElementById('md-body');
+  if (content) {
+    body.innerHTML = marked.parse(content);
+  } else {
+    const statusMsg = { pending: 'В очереди...', generating: '⟳ Генерируется...', error: `❌ Ошибка: ${lab.error}` };
+    body.innerHTML = `<p style="color:#8b949e;padding:20px 0;">${statusMsg[lab.status] || 'Нет контента'}</p>`;
+  }
+}
+
+// ── Actions ───────────────────────────────────────────────────────────────────
+async function approveLab() {
+  if (!selectedId) return;
+  await fetch(`/api/labs/${selectedId}/approve`, { method: 'POST' });
+  await pollLabs();
+  await loadPreview(selectedId);
+}
+
+async function resetLab() {
+  if (!selectedId) return;
+  if (!confirm('Вы уверены, что хотите удалить результат генерации и вернуть статус в Очередь?')) return;
+  await fetch(`/api/labs/${selectedId}/reset`, { method: 'POST' });
+  await pollLabs();
+  await loadPreview(selectedId);
+}
+
+function showRegenPanel() { document.getElementById('regen-panel').style.display = 'block'; }
+function hideRegenPanel() {
+  document.getElementById('regen-panel').style.display = 'none';
+  document.getElementById('regen-comment').value = '';
+  document.querySelectorAll('.tag').forEach(t => t.classList.remove('selected'));
+  document.getElementById('btn-regen-submit').disabled = true;
+}
+
+function toggleTag(el) { el.classList.toggle('selected'); }
+function checkRegenBtn() {
+  const hasComment = document.getElementById('regen-comment').value.trim().length > 0;
+  document.getElementById('btn-regen-submit').disabled = !hasComment;
+}
+
+async function submitRegen() {
+  if (!selectedId) return;
+  const tags = [...document.querySelectorAll('.tag.selected')].map(t => t.dataset.tag);
+  const comment = document.getElementById('regen-comment').value.trim();
+  if (!comment) return;
+  await fetch(`/api/labs/${selectedId}/regenerate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tags, comment }),
+  });
+  hideRegenPanel();
+  await pollLabs();
+}
+
+let lastReview = null;
+
+function closeBatchReview(e) {
+  if (e && e.target !== document.getElementById('batch-review-overlay')) return;
+  document.getElementById('batch-review-overlay').style.display = 'none';
+}
+
+let batchFixQueue = []; // { id, suggestion }
+
+async function applyBatchFix() {
+  if (!batchFixQueue.length) return;
+  const btn = document.getElementById('btn-autofix');
+  btn.disabled = true;
+  btn.textContent = `↺ Отправляю ${batchFixQueue.length} лаб...`;
+  for (const { id, suggestion } of batchFixQueue) {
+    await fetch(`/api/labs/${id}/regenerate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tags: [], comment: suggestion }),
+    });
+  }
+  batchFixQueue = [];
+  document.getElementById('batch-review-autofix').style.display = 'none';
+  document.getElementById('batch-review-overlay').style.display = 'none';
+  await pollLabs();
+}
+
+async function runBatchReview(track) {
+  const overlay = document.getElementById('batch-review-overlay');
+  const list = document.getElementById('batch-review-list');
+  const progressText = document.getElementById('batch-review-progress-text');
+  const spinner = document.getElementById('batch-review-spinner');
+  const pbWrap = document.getElementById('batch-review-progressbar-wrap');
+  const pb = document.getElementById('batch-review-progressbar');
+  const autofixBar = document.getElementById('batch-review-autofix');
+  document.getElementById('batch-review-title').textContent = `🔍 Массовый ревью — ${track.toUpperCase()}`;
+  list.innerHTML = '';
+  progressText.textContent = 'Запускаю...';
+  spinner.style.display = 'inline-block';
+  pbWrap.style.display = 'none';
+  pb.style.width = '0%';
+  autofixBar.style.display = 'none';
+  batchFixQueue = [];
+  overlay.style.display = 'flex';
+
+  const resp = await fetch('/api/review/batch', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ track }),
+  });
+
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  let done = 0, total = 0;
+
+  while (true) {
+    const { value, done: streamDone } = await reader.read();
+    if (streamDone) break;
+    buf += decoder.decode(value, { stream: true });
+    const lines = buf.split('\n');
+    buf = lines.pop();
+    for (const line of lines) {
+      if (!line.startsWith('data: ')) continue;
+      const msg = JSON.parse(line.slice(6));
+      if (msg.type === 'start') {
+        total = msg.total;
+        progressText.textContent = `0 / ${total}`;
+        pbWrap.style.display = 'block';
+      } else if (msg.type === 'result') {
+        done++;
+        progressText.textContent = `Проверяю ${done} / ${total}…`;
+        pb.style.width = `${Math.round(done / total * 100)}%`;
+        const r = msg.review;
+        const hasLeak = r.suggestion && r.suggestion.includes('Prompt leak');
+        const avgScore = r.error ? 0 : Math.round((r.complexity.score + r.text.score + r.methodology.score + r.kazakh.score) / 4 * 10) / 10;
+        const sanityFail = r.sanity && !r.sanity.ok;
+        const isProblem = r.error || hasLeak || avgScore < 3 || sanityFail;
+        const color = r.error ? '#f85149' : hasLeak ? '#f0883e' : avgScore >= 4 ? '#3fb950' : avgScore >= 3 ? '#f0883e' : '#f85149';
+
+        if (isProblem && !r.error && r.suggestion) {
+          batchFixQueue.push({ id: msg.id, suggestion: r.suggestion });
+          autofixBar.style.display = 'block';
+          const fixBtn = document.getElementById('btn-autofix');
+          fixBtn.disabled = false;
+          fixBtn.textContent = `↺ Исправить все проблемные (${batchFixQueue.length})`;
+        }
+
+        const row = document.createElement('div');
+        row.style.cssText = `border:1px solid ${color};border-radius:6px;padding:10px 12px;font-size:12px;cursor:pointer;`;
+        row.innerHTML = r.error
+          ? `<strong>${msg.title}</strong> — <span style="color:#f85149">Ошибка: ${r.error}</span>`
+          : `<div style="display:flex;justify-content:space-between;align-items:center;">
+               <strong>${msg.title}</strong>
+               <span style="color:${color};font-weight:700;">${avgScore} ★</span>
+             </div>
+             <div style="color:#555;margin-top:4px;">${r.summary}</div>
+             ${sanityFail ? `<div style="color:#f85149;margin-top:4px;">🔧 ${r.sanity.comment}</div>` : ''}
+             ${isProblem ? `<div style="color:${color};margin-top:4px;">↺ ${r.suggestion}</div>` : ''}`;
+        row.onclick = () => loadPreview(msg.id);
+        list.appendChild(row);
+      } else if (msg.type === 'done') {
+        spinner.style.display = 'none';
+        pb.style.width = '100%';
+        pb.style.background = '#3fb950';
+        progressText.textContent = `Готово: ${done} / ${total}${batchFixQueue.length ? ` · ⚠ ${batchFixQueue.length} проблемных` : ' · всё ок ✓'}`;
+      }
+    }
+  }
+}
+
+function stars(score) {
+  return '★'.repeat(score) + '☆'.repeat(5 - score);
+}
+
+async function runReview() {
+  if (!selectedId) return;
+  const btn = document.querySelector('.btn-review');
+  btn.textContent = '⟳ Проверяю...';
+  btn.disabled = true;
+  try {
+    const review = await fetch(`/api/labs/${selectedId}/review`, { method: 'POST' }).then(r => r.json());
+    if (review.error) { alert('Ошибка: ' + review.error); return; }
+    lastReview = review;
+    const sanityHtml = review.sanity
+      ? `<div class="review-row"><span class="review-label">Сборка</span><span class="review-stars" style="color:${review.sanity.ok ? '#3fb950' : '#f85149'}">${review.sanity.ok ? '✓ OK' : '✗ Нет'}</span><span class="review-comment">${review.sanity.comment}</span></div>`
+      : '';
+    const rows = [
+      ['Сложность', review.complexity],
+      ['Текст',     review.text],
+      ['Методика',  review.methodology],
+      ['Казахский', review.kazakh],
+    ].map(([label, c]) => `
+      <div class="review-row">
+        <span class="review-label">${label}</span>
+        <span class="review-stars">${stars(c.score)}</span>
+        <span class="review-comment">${c.comment}</span>
+      </div>`).join('');
+    document.getElementById('review-body').innerHTML = `
+      ${rows}
+      ${sanityHtml}
+      <div class="review-summary">${review.summary}</div>
+      <div class="review-suggestion"><strong>Нұсқау:</strong> ${review.suggestion}</div>`;
+    document.getElementById('review-overlay').classList.add('open');
+  } finally {
+    btn.textContent = '🔍 Ревью';
+    btn.disabled = false;
+  }
+}
+
+function closeReview(e) {
+  if (e && e.target !== document.getElementById('review-overlay')) return;
+  document.getElementById('review-overlay').classList.remove('open');
+}
+
+async function applyReview() {
+  if (!selectedId || !lastReview) return;
+  document.getElementById('review-overlay').classList.remove('open');
+  await fetch(`/api/labs/${selectedId}/regenerate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tags: [], comment: lastReview.suggestion }),
+  });
+  await pollLabs();
+}
+
+async function toggleQueue(track) {
+  const running = queueRunning[track];
+  await fetch(running ? '/api/queue/pause' : '/api/queue/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ track }),
+  });
+  await pollStats();
+}
+
+async function generateNow() {
+  if (!selectedId) return;
+  const btn = document.getElementById('btn-generate-now');
+  btn.disabled = true;
+  btn.textContent = '⟳ Генерируется...';
+  await fetch(`/api/labs/${selectedId}/generate`, { method: 'POST' });
+  await pollLabs();
+}
+</script>
+</body>
+</html>

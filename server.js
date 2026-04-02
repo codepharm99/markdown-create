@@ -53,5 +53,401 @@ function addTokens(state, labId, usage) {
   }
 }
 
+function loadPrompt(filename) {
+  return fs.readFileSync(path.join(__dirname, 'prompts', filename), 'utf8');
+}
+
+const TIMEOUT_MS = 120_000; // 2 minutes per call
+
+async function callOpenAI(systemPrompt, userMessage, signal, retries = 3) {
+  for (let attempt = 1; attempt <= retries; attempt++) {
+    // Combine caller signal with a per-attempt timeout
+    const timeoutController = new AbortController();
+    const timeoutId = setTimeout(() => timeoutController.abort(new Error('OpenAI call timed out')), TIMEOUT_MS);
+    const signals = [timeoutController.signal];
+    if (signal) signals.push(signal);
+    const combined = AbortSignal.any ? AbortSignal.any(signals) : timeoutController.signal;
+
+    try {
+      const response = await openai.chat.completions.create({
+        model: MODEL,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user',   content: userMessage  },
+        ],
+        // gpt-5.4-mini: low reasoning is enough for structured content generation
+      }, { signal: combined });
+      clearTimeout(timeoutId);
+      return response;
+    } catch (err) {
+      clearTimeout(timeoutId);
+      if (signal && signal.aborted) throw new Error('Stopped by user');
+      if (attempt === retries) throw err;
+      const wait = 1000 * Math.pow(2, attempt); // 2s, 4s backoff
+      console.log(`OpenAI error (attempt ${attempt}), retrying in ${wait}ms...`);
+      await new Promise(r => setTimeout(r, wait));
+    }
+  }
+}
+
+async function callReview(systemPrompt, userMessage) {
+  const ac = new AbortController();
+  const timeout = setTimeout(() => ac.abort(), 30_000);
+  try {
+    const response = await openai.chat.completions.create({
+      model: MODEL,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user',   content: userMessage },
+      ],
+    }, { signal: ac.signal });
+    clearTimeout(timeout);
+    return response.choices[0].message.content.trim();
+  } catch (err) {
+    clearTimeout(timeout);
+    throw err;
+  }
+}
+
+async function generateLab(labId, feedbackContext = null, signal = new AbortController().signal) {
+  const state = loadState();
+  const lab = state.labs.find(l => l.id === labId);
+  if (!lab) return;
+
+  lab.status = 'generating';
+  lab.error = null;
+  saveState(state);
+  console.log(`Generating: ${lab.id} — ${lab.title}`);
+
+  try {
+    const combinedSystem = loadPrompt('combined-system.md');
+
+    const trackLabel = lab.track === 'iot' ? 'IoT (Arduino/ESP32, Wokwi симулятор)' : 'Жасанды интеллект';
+    const baseContext = `Трек: ${trackLabel}\nСынып: ${lab.class}\nТақырып: ${lab.topic}\nЗертханалық жұмыс №${lab.labNumber}: ${lab.title}`;
+
+    const userMsg = feedbackContext
+      ? `${baseContext}\n\n<regeneration_context>\nБұрынғы нұсқада проблемалар болды:\nТегтер: ${feedbackContext.tags.join(', ')}\nПікір: ${feedbackContext.comment}\n\nОсы мәселелерді шеш және жақсартылған нұсқаны жаз.\n</regeneration_context>`
+      : baseContext;
+
+    const response = await callOpenAI(combinedSystem, userMsg, signal);
+    const content = response.choices[0].message.content;
+
+    // Parse AI output — supports all known formats the model might produce
+    const blocks = [];
+
+    // Format 1: <METHOD>...</METHOD> <PRACTICE>...</PRACTICE>
+    const methodTag   = content.match(/<METHOD>([\s\S]*?)<\/METHOD>/);
+    const practiceTag = content.match(/<PRACTICE>([\s\S]*?)<\/PRACTICE>/);
+    if (methodTag)   blocks.push(methodTag[1].trim());
+    if (practiceTag) blocks.push(practiceTag[1].trim());
+
+    // Format 2: ```method.md ... ``` / ```practice.md ... ```
+    if (blocks.length < 2) {
+      const m = content.match(/```method\.md\n([\s\S]*?)```/);
+      const p = content.match(/```practice\.md\n([\s\S]*?)```/);
+      if (m) blocks.push(m[1].trim());
+      if (p) blocks.push(p[1].trim());
+    }
+
+    // Format 3: ```markdown blocks (the nested ``` issue — grab by position)
+    if (blocks.length < 2) {
+      const parts = content.split(/^```markdown\s*$/m);
+      for (let i = 1; i < parts.length; i++) {
+        const end = parts[i].indexOf('\n```');
+        blocks.push(end !== -1 ? parts[i].slice(0, end).trim() : parts[i].trim());
+      }
+    }
+
+    // Format 4: any two ``` fenced blocks as last resort
+    if (blocks.length < 2) {
+      const fence = /```[^\n]*\n([\s\S]*?)```/g;
+      let m;
+      while ((m = fence.exec(content)) !== null) blocks.push(m[1].trim());
+    }
+
+    if (blocks.length < 2) {
+      throw new Error('AI failed to produce two content blocks. Raw output: ' + content.substring(0, 200) + '...');
+    }
+
+    const stateFinal = loadState();
+    const labFinal = stateFinal.labs.find(l => l.id === labId);
+    labFinal.method = blocks[0];
+    labFinal.practice = blocks[1];
+    labFinal.status = 'review';
+    labFinal.feedback = null;
+    addTokens(stateFinal, labId, response.usage);
+    saveState(stateFinal);
+
+    console.log(`Done: ${labId}`);
+  } catch (err) {
+    const stateError = loadState();
+    const labError = stateError.labs.find(l => l.id === labId);
+    labError.status = 'error';
+    labError.error = err.message;
+    saveState(stateError);
+    console.error(`Error generating ${labId}:`, err.message);
+  }
+}
+
+const queueRunning = { iot: false, ai: false };
+const currentAbortController = { iot: null, ai: null };
+
+async function runQueue(track) {
+  if (queueRunning[track]) return;
+  queueRunning[track] = true;
+
+  while (true) {
+    const state = loadState();
+    if (state.config.queuePaused[track]) {
+      queueRunning[track] = false;
+      console.log(`Queue paused: ${track}`);
+      return;
+    }
+
+    const next = state.labs.find(l =>
+      l.track === track && (l.status === 'pending' || l.status === 'regenerating')
+    );
+    if (!next) {
+      queueRunning[track] = false;
+      console.log(`Queue complete: ${track}`);
+      return;
+    }
+
+    currentAbortController[track] = new AbortController();
+    const feedback = next.status === 'regenerating' ? next.feedback : null;
+    await generateLab(next.id, feedback, currentAbortController[track].signal);
+    currentAbortController[track] = null;
+  }
+}
+
+// GET /api/stats — quick stats for header polling
+app.get('/api/stats', (req, res) => {
+  const state = loadState();
+  const labs = state.labs;
+  res.json({
+    total:      labs.length,
+    generated:  labs.filter(l => ['review','approved','regenerating','error'].includes(l.status)).length,
+    review:     labs.filter(l => l.status === 'review').length,
+    approved:   labs.filter(l => l.status === 'approved').length,
+    error:      labs.filter(l => l.status === 'error').length,
+    costUsd:    state.config.costUsd,
+    tokensUsed: state.config.tokensUsed,
+    queueRunning,
+    queuePaused: state.config.queuePaused,
+  });
+});
+
+// GET /api/labs — list all labs (no content, just metadata)
+app.get('/api/labs', (req, res) => {
+  const state = loadState();
+  res.json(state.labs.map(l => ({
+    id: l.id, track: l.track, class: l.class,
+    labNumber: l.labNumber, title: l.title, topic: l.topic,
+    status: l.status, error: l.error,
+    tokens: l.tokens,
+  })));
+});
+
+// GET /api/labs/:id — single lab with full content
+app.get('/api/labs/:id', (req, res) => {
+  const state = loadState();
+  const lab = state.labs.find(l => l.id === req.params.id);
+  if (!lab) return res.status(404).json({ error: 'Not found' });
+  res.json(lab);
+});
+
+// POST /api/queue/start — start queue for a track { track: 'iot'|'ai' }
+app.post('/api/queue/start', (req, res) => {
+  const { track } = req.body;
+  if (!track || !['iot', 'ai'].includes(track)) return res.status(400).json({ error: 'track required: iot|ai' });
+  const state = loadState();
+  state.config.queuePaused[track] = false;
+  saveState(state);
+  runQueue(track);
+  res.json({ ok: true });
+});
+
+// POST /api/queue/pause — stop queue for a track { track: 'iot'|'ai' }
+app.post('/api/queue/pause', (req, res) => {
+  const { track } = req.body;
+  if (!track || !['iot', 'ai'].includes(track)) return res.status(400).json({ error: 'track required: iot|ai' });
+  const state = loadState();
+  state.config.queuePaused[track] = true;
+  state.labs.forEach(lab => {
+    if (lab.track === track && lab.status === 'generating') lab.status = 'pending';
+  });
+  saveState(state);
+  if (currentAbortController[track]) currentAbortController[track].abort();
+  res.json({ ok: true });
+});
+
+// POST /api/labs/:id/generate — generate a single lab immediately, bypassing queue
+app.post('/api/labs/:id/generate', async (req, res) => {
+  const state = loadState();
+  const lab = state.labs.find(l => l.id === req.params.id);
+  if (!lab) return res.status(404).json({ error: 'Not found' });
+  if (lab.status === 'generating') return res.status(409).json({ error: 'Already generating' });
+
+  res.json({ ok: true });
+  // Run generation in background — client polls /api/labs/:id for status
+  const ac = new AbortController();
+  await generateLab(lab.id, lab.feedback || null, ac.signal);
+});
+
+// POST /api/labs/:id/approve — approve lab, save files to output/
+app.post('/api/labs/:id/approve', (req, res) => {
+  const state = loadState();
+  const lab = state.labs.find(l => l.id === req.params.id);
+  if (!lab) return res.status(404).json({ error: 'Not found' });
+  if (!lab.method || !lab.practice) return res.status(400).json({ error: 'Lab not generated yet' });
+
+  const dir = path.join(__dirname, 'output', lab.track, String(lab.class));
+  fs.mkdirSync(dir, { recursive: true });
+  const slug = lab.id;
+  fs.writeFileSync(path.join(dir, `${slug}-method.md`),   lab.method);
+  fs.writeFileSync(path.join(dir, `${slug}-practice.md`), lab.practice);
+
+  lab.status = 'approved';
+  saveState(state);
+  res.json({ ok: true });
+});
+
+// POST /api/labs/:id/regenerate — queue regen with feedback
+app.post('/api/labs/:id/regenerate', (req, res) => {
+  const { tags, comment } = req.body;
+  if (!comment || !comment.trim()) return res.status(400).json({ error: 'Comment is required' });
+
+  const state = loadState();
+  const lab = state.labs.find(l => l.id === req.params.id);
+  if (!lab) return res.status(404).json({ error: 'Not found' });
+
+  lab.status = 'regenerating';
+  lab.feedback = { tags: tags || [], comment: comment.trim() };
+  lab.method = null;
+  lab.practice = null;
+  state.config.queuePaused[lab.track] = false;
+  saveState(state);
+
+  runQueue(lab.track);
+  res.json({ ok: true });
+});
+
+// POST /api/labs/:id/reset — clear content and set to pending
+app.post('/api/labs/:id/reset', (req, res) => {
+  const state = loadState();
+  const lab = state.labs.find(l => l.id === req.params.id);
+  if (!lab) return res.status(404).json({ error: 'Not found' });
+
+  lab.status = 'pending';
+  lab.method = null;
+  lab.practice = null;
+  lab.feedback = null;
+  lab.error = null;
+  saveState(state);
+
+  res.json({ ok: true });
+});
+
+// POST /api/labs/batch-reset — clear multiple labs
+app.post('/api/labs/batch-reset', (req, res) => {
+  const { ids } = req.body;
+  if (!ids || !Array.isArray(ids)) return res.status(400).json({ error: 'IDs array required' });
+
+  const state = loadState();
+  let count = 0;
+  state.labs.forEach(lab => {
+    if (ids.includes(lab.id)) {
+      lab.status = 'pending';
+      lab.method = null;
+      lab.practice = null;
+      lab.feedback = null;
+      lab.error = null;
+      count++;
+    }
+  });
+  saveState(state);
+  res.json({ ok: true, count });
+});
+
+// POST /api/labs/:id/review — AI review as a teacher
+app.post('/api/labs/:id/review', async (req, res) => {
+  const state = loadState();
+  const lab = state.labs.find(l => l.id === req.params.id);
+  if (!lab) return res.status(404).json({ error: 'Not found' });
+  if (!lab.method || !lab.practice) return res.status(400).json({ error: 'Lab not generated yet' });
+
+  try {
+    const systemPrompt = loadPrompt('review-system.md');
+    const userMsg = `Трек: ${lab.track}, Сынып: ${lab.class}, Тақырып: ${lab.topic}\n\n--- METHOD.MD ---\n${lab.method}\n\n--- PRACTICE.MD ---\n${lab.practice}`;
+
+    const text = await callReview(systemPrompt, userMsg);
+    const jsonMatch = text.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) throw new Error('No JSON in response');
+    const review = JSON.parse(jsonMatch[0]);
+    res.json(review);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/review/batch — review all generated labs for a track (SSE stream)
+app.post('/api/review/batch', async (req, res) => {
+  const { track } = req.body;
+  if (!track || !['iot', 'ai'].includes(track)) return res.status(400).json({ error: 'track required: iot|ai' });
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  req.socket.setTimeout(0);
+  req.socket.setKeepAlive(true);
+  res.flushHeaders();
+
+  const send = (data) => res.write(`data: ${JSON.stringify(data)}\n\n`);
+
+  const state = loadState();
+  const labs = state.labs.filter(l => l.track === track && l.method && l.practice);
+  const systemPrompt = loadPrompt('review-system.md');
+
+  send({ type: 'start', total: labs.length });
+
+  for (const lab of labs) {
+    if (res.destroyed) break;
+    try {
+      const userMsg = `Трек: ${lab.track}, Сынып: ${lab.class}, Тақырып: ${lab.topic}\n\n--- METHOD.MD ---\n${lab.method}\n\n--- PRACTICE.MD ---\n${lab.practice}`;
+      const text = await callReview(systemPrompt, userMsg);
+      const jsonMatch = text.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) throw new Error('No JSON in response: ' + text.substring(0, 100));
+      const review = JSON.parse(jsonMatch[0]);
+      send({ type: 'result', id: lab.id, title: lab.title, review });
+    } catch (err) {
+      console.error(`Review error for ${lab.id}:`, err.message);
+      send({ type: 'result', id: lab.id, title: lab.title, review: { error: err.message } });
+    }
+  }
+
+  send({ type: 'done' });
+  res.end();
+});
+
+// GET /api/export — download ZIP of all approved files
+app.get('/api/export', (req, res) => {
+  const archiver = require('archiver');
+  const archive = archiver('zip');
+  res.attachment('labs-approved.zip');
+  archive.pipe(res);
+  archive.directory(path.join(__dirname, 'output'), 'labs');
+  archive.finalize();
+});
+
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`Lab Generator running at http://localhost:${PORT}`));
+app.listen(PORT, () => {
+  // Reset labs stuck in 'generating' from a previous crashed/killed session
+  const startupState = loadState();
+  const stuck = startupState.labs.filter(l => l.status === 'generating');
+  if (stuck.length > 0) {
+    stuck.forEach(l => { l.status = 'pending'; });
+    saveState(startupState);
+    console.log(`Startup: reset ${stuck.length} stuck lab(s) to pending: ${stuck.map(l => l.id).join(', ')}`);
+  }
+  console.log(`Lab Generator running at http://localhost:${PORT}`);
+});

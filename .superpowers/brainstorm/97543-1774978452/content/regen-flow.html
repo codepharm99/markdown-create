@@ -1,0 +1,78 @@
+<h2>Как выглядит панель регенерации?</h2>
+<p class="subtitle">Комментарий обязателен — без него кнопка неактивна</p>
+
+<div class="cards">
+
+  <div class="card" data-choice="a" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div style="background:#f8f9fa;border-radius:8px;padding:12px;font-family:sans-serif;font-size:11px;">
+        <div style="font-weight:bold;color:#333;margin-bottom:8px;">↺ Регенерировать: IoT 9кл — LED Blink</div>
+        <div style="margin-bottom:6px;color:#666;font-size:10px;">Быстрые теги (можно несколько):</div>
+        <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px;">
+          <span style="background:#fff3cd;border:1px solid #ffc107;border-radius:12px;padding:2px 8px;font-size:9px;cursor:pointer;">📏 Слишком короткий</span>
+          <span style="background:#d4edda;border:1px solid #28a745;border-radius:12px;padding:2px 8px;font-size:9px;cursor:pointer;">🇰🇿 Плохой казахский</span>
+          <span style="background:#f8d7da;border:1px solid #dc3545;border-radius:12px;padding:2px 8px;font-size:9px;cursor:pointer;">❌ Не по теме</span>
+          <span style="background:#cce5ff;border:1px solid #004085;border-radius:12px;padding:2px 8px;font-size:9px;cursor:pointer;">🔧 Нет Wokwi</span>
+          <span style="background:#e2d9f3;border:1px solid #6f42c1;border-radius:12px;padding:2px 8px;font-size:9px;cursor:pointer;">📚 Мало теории</span>
+          <span style="background:#fde8d8;border:1px solid #e8722a;border-radius:12px;padding:2px 8px;font-size:9px;cursor:pointer;">🎯 Не для 9кл</span>
+        </div>
+        <div style="margin-bottom:4px;color:#666;font-size:10px;">Комментарий (обязательно):</div>
+        <div style="background:#fff;border:1px solid #ced4da;border-radius:4px;padding:6px;color:#aaa;font-size:9px;height:36px;">Опишите конкретно что не так...</div>
+        <button style="margin-top:6px;width:100%;background:#6c757d;color:#fff;border:none;border-radius:4px;padding:5px;font-size:10px;">↺ Регенерировать</button>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>A — Теги + комментарий</h3>
+      <p>Быстрые теги для частых проблем, обязательный комментарий, кнопка неактивна пока нет текста.</p>
+    </div>
+  </div>
+
+  <div class="card" data-choice="b" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div style="background:#f8f9fa;border-radius:8px;padding:12px;font-family:sans-serif;font-size:11px;">
+        <div style="font-weight:bold;color:#333;margin-bottom:8px;">↺ Регенерировать: IoT 9кл — LED Blink</div>
+        <div style="background:#fff;border:1px solid #ced4da;border-radius:4px;padding:6px;color:#aaa;font-size:9px;height:50px;margin-bottom:8px;">Что конкретно не так? Например: "практика слишком простая для 9 класса, добавь задание с условием if/else"...</div>
+        <div style="display:flex;gap:4px;">
+          <button style="flex:1;background:#6c757d;color:#fff;border:none;border-radius:4px;padding:5px;font-size:10px;">Отмена</button>
+          <button style="flex:1;background:#dc3545;color:#fff;border:none;border-radius:4px;padding:5px;font-size:10px;">↺ Регенерировать</button>
+        </div>
+        <div style="margin-top:8px;background:#fff3cd;border-radius:4px;padding:6px;font-size:9px;color:#856404;">
+          💡 Совет: чем конкретнее комментарий — тем лучше результат
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <h3>B — Только комментарий</h3>
+      <p>Минимально. Только большое поле для текста, никаких тегов. Максимальная свобода в описании проблемы.</p>
+    </div>
+  </div>
+
+</div>
+
+<div style="margin-top:1.5rem;background:#1a1a2e;border-radius:8px;padding:12px;font-family:monospace;font-size:11px;color:#eee;">
+  <div style="color:#aaa;font-size:10px;margin-bottom:8px;">Статистика — всегда видна в шапке</div>
+  <div style="display:flex;gap:12px;align-items:center;">
+    <div style="text-align:center;">
+      <div style="color:#27ae60;font-size:16px;font-weight:bold;">12/60</div>
+      <div style="color:#777;font-size:9px;">сгенерировано</div>
+    </div>
+    <div style="text-align:center;">
+      <div style="color:#f5a623;font-size:16px;font-weight:bold;">3</div>
+      <div style="color:#777;font-size:9px;">на ревью</div>
+    </div>
+    <div style="text-align:center;">
+      <div style="color:#27ae60;font-size:16px;font-weight:bold;">9</div>
+      <div style="color:#777;font-size:9px;">одобрено</div>
+    </div>
+    <div style="text-align:center;">
+      <div style="color:#e94560;font-size:16px;font-weight:bold;">$1.24</div>
+      <div style="color:#777;font-size:9px;">потрачено</div>
+    </div>
+    <div style="flex:1;background:#0f3460;border-radius:4px;height:8px;">
+      <div style="background:#27ae60;width:20%;height:8px;border-radius:4px;"></div>
+    </div>
+    <div style="color:#aaa;font-size:10px;">20%</div>
+  </div>
+</div>
+
+<p class="subtitle" style="margin-top:1rem;">Кликни на вариант или скажи в терминале</p>
