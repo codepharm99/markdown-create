@@ -120,7 +120,8 @@ async function generateLab(labId, feedbackContext = null, signal = new AbortCont
   console.log(`Generating: ${lab.id} — ${lab.title}`);
 
   try {
-    const combinedSystem = loadPrompt('combined-system.md');
+    const promptFile = lab.track === 'ai' ? 'ai-combined-system.md' : 'combined-system.md';
+    const combinedSystem = loadPrompt(promptFile);
 
     const trackLabel = lab.track === 'iot' ? 'IoT (Arduino/ESP32, Wokwi симулятор)' : 'Жасанды интеллект';
     const baseContext = `Трек: ${trackLabel}\nСынып: ${lab.class}\nТақырып: ${lab.topic}\nЗертханалық жұмыс №${lab.labNumber}: ${lab.title}`;
@@ -377,7 +378,8 @@ app.post('/api/labs/:id/review', async (req, res) => {
   if (!lab.method || !lab.practice) return res.status(400).json({ error: 'Lab not generated yet' });
 
   try {
-    const systemPrompt = loadPrompt('review-system.md');
+    const reviewFile = lab.track === 'ai' ? 'ai-review-system.md' : 'review-system.md';
+    const systemPrompt = loadPrompt(reviewFile);
     const userMsg = `Трек: ${lab.track}, Сынып: ${lab.class}, Тақырып: ${lab.topic}\n\n--- METHOD.MD ---\n${lab.method}\n\n--- PRACTICE.MD ---\n${lab.practice}`;
 
     const text = await callReview(systemPrompt, userMsg);
@@ -406,7 +408,8 @@ app.post('/api/review/batch', async (req, res) => {
 
   const state = loadState();
   const labs = state.labs.filter(l => l.track === track && l.method && l.practice);
-  const systemPrompt = loadPrompt('review-system.md');
+  const reviewFile = track === 'ai' ? 'ai-review-system.md' : 'review-system.md';
+  const systemPrompt = loadPrompt(reviewFile);
 
   send({ type: 'start', total: labs.length });
 

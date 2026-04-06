@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(node -e \"const d = require\\(''./data/labs.json''\\); const ai = d.labs.filter\\(l => l.track === ''ai''\\); console.log\\(ai.map\\(l => l.id + '' | '' + l.title\\).join\\(''\\\\n''\\)\\)\")"
+    ]
+  }
+}
