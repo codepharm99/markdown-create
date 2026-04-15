@@ -182,6 +182,7 @@
         <a href="/api/export" style="padding:6px 12px;background:#0969da;color:#fff;border-radius:6px;font-size:12px;text-decoration:none;">⬇ ZIP</a>
       </div>
       <div id="preview-content"><div class="markdown-body" id="md-body"></div></div>
+      <div id="translation-errors" style="display:none; gap:6px; padding:4px 20px 0; flex-wrap:wrap;"></div>
       <div id="preview-actions">
         <button id="btn-generate-now" class="btn-generate-now" onclick="generateNow()" style="display:none;">▶ Сейчас</button>
         <button class="btn-approve" onclick="approveLab()">✓ Одобрить</button>
@@ -442,6 +443,21 @@ async function loadPreview(id, isRefresh = false) {
   // Show/hide action buttons based on status
   const actions = document.getElementById('preview-actions');
   actions.style.display = ['review', 'approved', 'error', 'pending'].includes(lab.status) ? 'flex' : 'none';
+
+  // Translation error notes
+  const transErrors = document.getElementById('translation-errors');
+  if (lab.translations) {
+    const errs = [];
+    if (lab.translations.ru && lab.translations.ru.status === 'error') errs.push('RU');
+    if (lab.translations.en && lab.translations.en.status === 'error') errs.push('EN');
+    transErrors.innerHTML = errs.map(l =>
+      `<span style="color:#f85149;font-size:12px;">⚠ Перевод ${l} не удался</span>`
+    ).join('');
+    transErrors.style.display = errs.length ? 'flex' : 'none';
+  } else {
+    transErrors.style.display = 'none';
+  }
+
   const btnNow = document.getElementById('btn-generate-now');
   btnNow.style.display = ['pending', 'error'].includes(lab.status) ? 'inline-block' : 'none';
   document.querySelector('.btn-approve').style.display = ['review', 'approved'].includes(lab.status) ? 'inline-block' : 'none';
