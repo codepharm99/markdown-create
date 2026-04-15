@@ -136,6 +136,7 @@
   <div class="stat"><div class="stat-val green" id="s-approved">0</div><div class="stat-lbl">одобрено</div></div>
   <div class="stat"><div class="stat-val red" id="s-error">0</div><div class="stat-lbl">ошибки</div></div>
   <div class="stat"><div class="stat-val" id="s-cost">$0.00</div><div class="stat-lbl">потрачено</div></div>
+  <div class="stat"><div class="stat-val" id="s-translated">0/60</div><div class="stat-lbl">🌐 переведено</div></div>
   <span id="progress-label">0%</span>
   <div id="progress-bar-wrap">
     <div id="pb-approved"></div>
@@ -143,6 +144,7 @@
     <div id="pb-generating"></div>
     <div id="progress-tooltip"></div>
   </div>
+  <button id="btn-batch-approve" class="queue-btn" style="background:#238636;color:#fff;" onclick="batchApproveReview()">✓ Одобрить ревью (<span id="s-review-count">0</span>)</button>
   <button id="queue-btn-iot" class="queue-btn start" onclick="toggleQueue('iot')">▶ IoT</button>
   <button onclick="runBatchReview('iot')" class="queue-btn" style="background:#3a1f6e;color:#fff;">🔍 IoT</button>
   <button id="queue-btn-ai"  class="queue-btn start" onclick="toggleQueue('ai')">▶ AI</button>
@@ -262,6 +264,9 @@ async function pollStats() {
     document.getElementById('s-approved').textContent = stats.approved;
     document.getElementById('s-error').textContent = stats.error;
     document.getElementById('s-cost').textContent = `$${stats.costUsd.toFixed(2)}`;
+    document.getElementById('s-translated').textContent = `${stats.translated}/${stats.total}`;
+    document.getElementById('s-review-count').textContent = stats.review;
+    document.getElementById('btn-batch-approve').disabled = stats.review === 0;
     const total = stats.total || 60;
     const pApproved   = stats.approved / total * 100;
     const pReview     = stats.review   / total * 100;
@@ -660,6 +665,17 @@ async function applyReview() {
     body: JSON.stringify({ tags: [], comment: lastReview.suggestion }),
   });
   await pollLabs();
+}
+
+async function batchApproveReview() {
+  const btn = document.getElementById('btn-batch-approve');
+  btn.disabled = true;
+  btn.textContent = 'Одобряю...';
+  await fetch('/api/labs/batch-approve-review', { method: 'POST' });
+  // Restore span structure before pollStats tries to update s-review-count
+  btn.innerHTML = '✓ Одобрить ревью (<span id="s-review-count">...</span>)';
+  await pollLabs();
+  await pollStats();
 }
 
 async function toggleQueue(track) {
