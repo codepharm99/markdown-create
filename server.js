@@ -289,6 +289,12 @@ async function runTranslateQueue() {
 app.get('/api/stats', (req, res) => {
   const state = loadState();
   const labs = state.labs;
+  const translating = labs.filter(l =>
+    l.translations && (l.translations.ru.status === 'generating' || l.translations.en.status === 'generating')
+  ).length;
+  const translated = labs.filter(l =>
+    l.translations && l.translations.ru.status === 'done' && l.translations.en.status === 'done'
+  ).length;
   res.json({
     total:      labs.length,
     generated:  labs.filter(l => ['review','approved','regenerating','error'].includes(l.status)).length,
@@ -299,10 +305,12 @@ app.get('/api/stats', (req, res) => {
     tokensUsed: state.config.tokensUsed,
     queueRunning,
     queuePaused: state.config.queuePaused,
+    translating,
+    translated,
   });
 });
 
-// GET /api/labs — list all labs (no content, just metadata)
+// GET /api/labs — list all labs (no content, just metadata + translation status)
 app.get('/api/labs', (req, res) => {
   const state = loadState();
   res.json(state.labs.map(l => ({
@@ -310,6 +318,9 @@ app.get('/api/labs', (req, res) => {
     labNumber: l.labNumber, title: l.title, topic: l.topic,
     status: l.status, error: l.error,
     tokens: l.tokens,
+    translations: l.translations
+      ? { ru: { status: l.translations.ru.status }, en: { status: l.translations.en.status } }
+      : { ru: { status: 'idle' }, en: { status: 'idle' } },
   })));
 });
 
