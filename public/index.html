@@ -72,6 +72,7 @@
     .lab-info { flex: 1; min-width: 0; }
     .lab-title { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .lab-meta { font-size: 10px; color: #8b949e; }
+    .trans-badge { font-size: 11px; flex-shrink: 0; }
 
     /* RIGHT PANEL */
     #right { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
@@ -324,11 +325,22 @@ function setFilter(val, el) {
   renderList();
 }
 
+function translationBadge(l) {
+  if (l.status !== 'approved' || !l.translations) return '';
+  const ru = l.translations.ru.status;
+  const en = l.translations.en.status;
+  if (ru === 'generating' || en === 'generating') return '<span class="trans-badge" title="Переводится...">🌐⟳</span>';
+  if (ru === 'done' && en === 'done')             return '<span class="trans-badge" title="Переведено RU + EN">🌐✓</span>';
+  if (ru === 'error' || en === 'error')           return '<span class="trans-badge" title="Ошибка перевода">🌐✗</span>';
+  return '';
+}
+
 function renderLabItem(l) {
   return `
     <div class="lab-item ${l.id === selectedId ? 'active' : ''}" onclick="handleItemClick(event, '${l.id}')">
       <input type="checkbox" class="lab-checkbox" value="${l.id}" ${checkedIds.has(l.id) ? 'checked' : ''} onclick="toggleCheck(event, '${l.id}')">
       <span class="lab-status">${STATUS_ICON[l.status] || '○'}</span>
+      ${translationBadge(l)}
       <div class="lab-info">
         <div class="lab-title">${l.title}</div>
         <div class="lab-meta">#${l.labNumber}</div>
