@@ -193,6 +193,9 @@ async function generateLab(labId, feedbackContext = null, signal = new AbortCont
 const queueRunning = { iot: false, ai: false };
 const currentAbortController = { iot: null, ai: null };
 
+const translateQueue = []; // { labId, lang }
+let translateRunning = false;
+
 async function runQueue(track) {
   if (queueRunning[track]) return;
   queueRunning[track] = true;
@@ -219,6 +222,67 @@ async function runQueue(track) {
     await generateLab(next.id, feedback, currentAbortController[track].signal);
     currentAbortController[track] = null;
   }
+}
+
+async function translateLab(labId, lang) {
+  const state = loadState();
+  const lab = state.labs.find(l => l.id === labId);
+  if (!lab || !lab.method || !lab.practice) return;
+
+  if (!lab.translations) {
+    lab.translations = {
+      ru: { status: 'idle', method: null, practice: null },
+      en: { status: 'idle', method: null, practice: null },
+    };
+  }
+  lab.translations[lang].status = 'generating';
+  saveState(state);
+  console.log(`Translating: ${labId} → ${lang}`);
+
+  try {
+    const systemPrompt = loadPrompt('translate-system.md');
+    const langName = lang === 'ru' ? 'Russian' : 'English';
+    const userMsg = `Target language: ${langName}\n\n<METHOD>\n${lab.method}\n</METHOD>\n<PRACTICE>\n${lab.practice}\n</PRACTICE>`;
+
+    const response = await callOpenAI(systemPrompt, userMsg, new AbortController().signal);
+    const content = response.choices[0].message.content;
+
+    const methodMatch   = content.match(/<METHOD>([\s\S]*?)<\/METHOD>/);
+    const practiceMatch = content.match(/<PRACTICE>([\s\S]*?)<\/PRACTICE>/);
+    if (!methodMatch || !practiceMatch) {
+      throw new Error(`Translation produced no METHOD/PRACTICE blocks. Raw: ${content.substring(0, 200)}`);
+    }
+
+    const dir = path.join(__dirname, 'output', lang, lab.track, String(lab.class));
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${lab.id}-method.md`),   methodMatch[1].trim());
+    fs.writeFileSync(path.join(dir, `${lab.id}-practice.md`), practiceMatch[1].trim());
+
+    const stateFinal = loadState();
+    const labFinal = stateFinal.labs.find(l => l.id === labId);
+    if (!labFinal.translations) labFinal.translations = { ru: { status: 'idle', method: null, practice: null }, en: { status: 'idle', method: null, practice: null } };
+    labFinal.translations[lang] = { status: 'done', method: methodMatch[1].trim(), practice: practiceMatch[1].trim() };
+    addTokens(stateFinal, labId, response.usage);
+    saveState(stateFinal);
+    console.log(`Translated: ${labId} → ${lang}`);
+  } catch (err) {
+    const stateErr = loadState();
+    const labErr = stateErr.labs.find(l => l.id === labId);
+    if (!labErr.translations) labErr.translations = { ru: { status: 'idle', method: null, practice: null }, en: { status: 'idle', method: null, practice: null } };
+    labErr.translations[lang].status = 'error';
+    saveState(stateErr);
+    console.error(`Translation error ${labId} ${lang}:`, err.message);
+  }
+}
+
+async function runTranslateQueue() {
+  if (translateRunning) return;
+  translateRunning = true;
+  while (translateQueue.length > 0) {
+    const { labId, lang } = translateQueue.shift();
+    await translateLab(labId, lang);
+  }
+  translateRunning = false;
 }
 
 // GET /api/stats — quick stats for header polling
