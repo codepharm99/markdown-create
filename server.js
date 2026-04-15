@@ -359,21 +359,29 @@ app.post('/api/labs/:id/generate', async (req, res) => {
   await generateLab(lab.id, lab.feedback || null, ac.signal);
 });
 
-// POST /api/labs/:id/approve — approve lab, save files to output/
+// POST /api/labs/:id/approve — approve lab, save KK files, enqueue RU+EN translation
 app.post('/api/labs/:id/approve', (req, res) => {
   const state = loadState();
   const lab = state.labs.find(l => l.id === req.params.id);
   if (!lab) return res.status(404).json({ error: 'Not found' });
   if (!lab.method || !lab.practice) return res.status(400).json({ error: 'Lab not generated yet' });
 
-  const dir = path.join(__dirname, 'output', lab.track, String(lab.class));
+  const dir = path.join(__dirname, 'output', 'kk', lab.track, String(lab.class));
   fs.mkdirSync(dir, { recursive: true });
-  const slug = lab.id;
-  fs.writeFileSync(path.join(dir, `${slug}-method.md`),   lab.method);
-  fs.writeFileSync(path.join(dir, `${slug}-practice.md`), lab.practice);
+  fs.writeFileSync(path.join(dir, `${lab.id}-method.md`),   lab.method);
+  fs.writeFileSync(path.join(dir, `${lab.id}-practice.md`), lab.practice);
 
   lab.status = 'approved';
+  lab.translations = {
+    ru: { status: 'idle', method: null, practice: null },
+    en: { status: 'idle', method: null, practice: null },
+  };
   saveState(state);
+
+  translateQueue.push({ labId: lab.id, lang: 'ru' });
+  translateQueue.push({ labId: lab.id, lang: 'en' });
+  runTranslateQueue();
+
   res.json({ ok: true });
 });
 
