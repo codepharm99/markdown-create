@@ -359,6 +359,31 @@ app.post('/api/labs/:id/generate', async (req, res) => {
   await generateLab(lab.id, lab.feedback || null, ac.signal);
 });
 
+// POST /api/labs/batch-approve-review — approve all labs with status 'review'
+app.post('/api/labs/batch-approve-review', (req, res) => {
+  const state = loadState();
+  const toApprove = state.labs.filter(l => l.status === 'review' && l.method && l.practice);
+
+  for (const lab of toApprove) {
+    const dir = path.join(__dirname, 'output', 'kk', lab.track, String(lab.class));
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${lab.id}-method.md`),   lab.method);
+    fs.writeFileSync(path.join(dir, `${lab.id}-practice.md`), lab.practice);
+
+    lab.status = 'approved';
+    lab.translations = {
+      ru: { status: 'idle', method: null, practice: null },
+      en: { status: 'idle', method: null, practice: null },
+    };
+    translateQueue.push({ labId: lab.id, lang: 'ru' });
+    translateQueue.push({ labId: lab.id, lang: 'en' });
+  }
+
+  saveState(state);
+  runTranslateQueue();
+  res.json({ ok: true, count: toApprove.length });
+});
+
 // POST /api/labs/:id/approve — approve lab, save KK files, enqueue RU+EN translation
 app.post('/api/labs/:id/approve', (req, res) => {
   const state = loadState();
