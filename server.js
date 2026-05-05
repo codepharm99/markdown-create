@@ -540,6 +540,43 @@ app.post('/api/review/batch', async (req, res) => {
   res.end();
 });
 
+// POST /api/export-md — save all generated content as .md files to output/
+app.post('/api/export-md', (req, res) => {
+  const state = loadState();
+  const outputDir = path.join(__dirname, 'output');
+  let count = 0;
+
+  for (const lab of state.labs) {
+    if (!lab.method || !lab.practice) continue;
+
+    // KK
+    const kkDir = path.join(outputDir, 'kk', lab.track, String(lab.class));
+    fs.mkdirSync(kkDir, { recursive: true });
+    fs.writeFileSync(path.join(kkDir, `${lab.id}-method.md`),   lab.method);
+    fs.writeFileSync(path.join(kkDir, `${lab.id}-practice.md`), lab.practice);
+
+    // RU
+    if (lab.translations && lab.translations.ru && lab.translations.ru.method) {
+      const ruDir = path.join(outputDir, 'ru', lab.track, String(lab.class));
+      fs.mkdirSync(ruDir, { recursive: true });
+      fs.writeFileSync(path.join(ruDir, `${lab.id}-method.md`),   lab.translations.ru.method);
+      fs.writeFileSync(path.join(ruDir, `${lab.id}-practice.md`), lab.translations.ru.practice);
+    }
+
+    // EN
+    if (lab.translations && lab.translations.en && lab.translations.en.method) {
+      const enDir = path.join(outputDir, 'en', lab.track, String(lab.class));
+      fs.mkdirSync(enDir, { recursive: true });
+      fs.writeFileSync(path.join(enDir, `${lab.id}-method.md`),   lab.translations.en.method);
+      fs.writeFileSync(path.join(enDir, `${lab.id}-practice.md`), lab.translations.en.practice);
+    }
+
+    count++;
+  }
+
+  res.json({ ok: true, count });
+});
+
 // GET /api/export — download ZIP of all approved files
 app.get('/api/export', (req, res) => {
   const archiver = require('archiver');

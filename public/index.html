@@ -150,6 +150,7 @@
   <button onclick="runBatchReview('iot')" class="queue-btn" style="background:#3a1f6e;color:#fff;">🔍 IoT</button>
   <button id="queue-btn-ai"  class="queue-btn start" onclick="toggleQueue('ai')">▶ AI</button>
   <button onclick="runBatchReview('ai')"  class="queue-btn" style="background:#3a1f6e;color:#fff;">🔍 AI</button>
+  <button id="btn-export-md" class="queue-btn" style="background:#0969da;color:#fff;" onclick="exportAllMd()">📁 Export .md</button>
 </div>
 
 <!-- MAIN -->
@@ -714,6 +715,21 @@ async function toggleQueue(track) {
     body: JSON.stringify({ track }),
   });
   await pollStats();
+}
+
+async function exportAllMd() {
+  const btn = document.getElementById('btn-export-md');
+  btn.disabled = true;
+  btn.textContent = '⟳ Сохраняю...';
+  try {
+    const resp = await fetch('/api/export-md', { method: 'POST' });
+    const data = await resp.json();
+    btn.textContent = `✓ ${data.count} лаб сохранено`;
+    setTimeout(() => { btn.textContent = '📁 Export .md'; btn.disabled = false; }, 3000);
+  } catch (e) {
+    btn.textContent = '❌ Ошибка';
+    setTimeout(() => { btn.textContent = '📁 Export .md'; btn.disabled = false; }, 3000);
+  }
 }
 
 async function generateNow() {

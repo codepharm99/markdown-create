@@ -3,7 +3,11 @@
     "allow": [
       "Bash(node -e \"const d = require\\(''./data/labs.json''\\); const ai = d.labs.filter\\(l => l.track === ''ai''\\); console.log\\(ai.map\\(l => l.id + '' | '' + l.title\\).join\\(''\\\\n''\\)\\)\")",
       "Bash(python3 -c \"import json,sys; data=json.load\\(sys.stdin\\); print\\(type\\(data\\)\\); print\\(json.dumps\\(data, ensure_ascii=False, indent=2\\)[:3000]\\)\")",
-      "Bash(python3 -c ':*)"
+      "Bash(python3 -c ':*)",
+      "Skill(pr-review-toolkit:review-pr)",
+      "Skill(pr-review-toolkit:review-pr:*)",
+      "Bash(python3)",
+      "Bash(python3 -c \"import sys,json; data=json.load\\(sys.stdin\\); [print\\(b['name']\\) for b in data if 'dev' in b['name'].lower\\(\\) or 'main' in b['name'].lower\\(\\)]\")"
     ]
   }
 }
