@@ -120,11 +120,24 @@ async function generateLab(labId, feedbackContext = null, signal = new AbortCont
   console.log(`Generating: ${lab.id} — ${lab.title}`);
 
   try {
-    const promptFile = lab.track === 'ai' ? 'ai-combined-system.md' : 'combined-system.md';
+    const PROMPT_BY_TRACK = {
+      iot:  'combined-system.md',
+      ai:   'ai-combined-system.md',
+      aiot: 'aiot-combined-system.md',
+    };
+    const promptFile = PROMPT_BY_TRACK[lab.track] || 'combined-system.md';
     const combinedSystem = loadPrompt(promptFile);
 
-    const trackLabel = lab.track === 'iot' ? 'IoT (Arduino/ESP32, Wokwi симулятор)' : 'Жасанды интеллект';
-    const baseContext = `Трек: ${trackLabel}\nСынып: ${lab.class}\nТақырып: ${lab.topic}\nЗертханалық жұмыс №${lab.labNumber}: ${lab.title}`;
+    const TRACK_LABEL = {
+      iot:  'IoT (Arduino/ESP32, Wokwi симулятор)',
+      ai:   'Жасанды интеллект',
+      aiot: 'AIoT (Teachable Machine + Arduino/ESP32, Wokwi симулятор)',
+    };
+    const trackLabel = TRACK_LABEL[lab.track] || lab.track;
+    const metaLine = lab.meta
+      ? `\nКонфигурация: МК=${lab.meta.board}, TM=${lab.meta.tmType}, cloud=${lab.meta.cloud}`
+      : '';
+    const baseContext = `Трек: ${trackLabel}\nСынып: ${lab.class}\nТақырып: ${lab.topic}\nЗертханалық жұмыс №${lab.labNumber}: ${lab.title}${metaLine}`;
 
     const userMsg = feedbackContext
       ? `${baseContext}\n\n<regeneration_context>\nБұрынғы нұсқада проблемалар болды:\nТегтер: ${feedbackContext.tags.join(', ')}\nПікір: ${feedbackContext.comment}\n\nОсы мәселелерді шеш және жақсартылған нұсқаны жаз.\n</regeneration_context>`
@@ -190,8 +203,9 @@ async function generateLab(labId, feedbackContext = null, signal = new AbortCont
   }
 }
 
-const queueRunning = { iot: false, ai: false };
-const currentAbortController = { iot: null, ai: null };
+const TRACKS = ['iot', 'ai', 'aiot'];
+const queueRunning = { iot: false, ai: false, aiot: false };
+const currentAbortController = { iot: null, ai: null, aiot: null };
 
 const translateQueue = []; // { labId, lang }
 let translateRunning = false;
@@ -335,7 +349,7 @@ app.get('/api/labs/:id', (req, res) => {
 // POST /api/queue/start — start queue for a track { track: 'iot'|'ai' }
 app.post('/api/queue/start', (req, res) => {
   const { track } = req.body;
-  if (!track || !['iot', 'ai'].includes(track)) return res.status(400).json({ error: 'track required: iot|ai' });
+  if (!track || !TRACKS.includes(track)) return res.status(400).json({ error: `track required: ${TRACKS.join('|')}` });
   const state = loadState();
   state.config.queuePaused[track] = false;
   saveState(state);
@@ -346,7 +360,7 @@ app.post('/api/queue/start', (req, res) => {
 // POST /api/queue/pause — stop queue for a track { track: 'iot'|'ai' }
 app.post('/api/queue/pause', (req, res) => {
   const { track } = req.body;
-  if (!track || !['iot', 'ai'].includes(track)) return res.status(400).json({ error: 'track required: iot|ai' });
+  if (!track || !TRACKS.includes(track)) return res.status(400).json({ error: `track required: ${TRACKS.join('|')}` });
   const state = loadState();
   state.config.queuePaused[track] = true;
   state.labs.forEach(lab => {
@@ -486,7 +500,7 @@ app.post('/api/labs/:id/review', async (req, res) => {
   if (!lab.method || !lab.practice) return res.status(400).json({ error: 'Lab not generated yet' });
 
   try {
-    const reviewFile = lab.track === 'ai' ? 'ai-review-system.md' : 'review-system.md';
+    const reviewFile = (lab.track === 'ai' || lab.track === 'aiot') ? 'ai-review-system.md' : 'review-system.md';
     const systemPrompt = loadPrompt(reviewFile);
     const userMsg = `Трек: ${lab.track}, Сынып: ${lab.class}, Тақырып: ${lab.topic}\n\n--- METHOD.MD ---\n${lab.method}\n\n--- PRACTICE.MD ---\n${lab.practice}`;
 
@@ -503,7 +517,7 @@ app.post('/api/labs/:id/review', async (req, res) => {
 // POST /api/review/batch — review all generated labs for a track (SSE stream)
 app.post('/api/review/batch', async (req, res) => {
   const { track } = req.body;
-  if (!track || !['iot', 'ai'].includes(track)) return res.status(400).json({ error: 'track required: iot|ai' });
+  if (!track || !TRACKS.includes(track)) return res.status(400).json({ error: `track required: ${TRACKS.join('|')}` });
 
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
@@ -516,7 +530,7 @@ app.post('/api/review/batch', async (req, res) => {
 
   const state = loadState();
   const labs = state.labs.filter(l => l.track === track && l.method && l.practice);
-  const reviewFile = track === 'ai' ? 'ai-review-system.md' : 'review-system.md';
+  const reviewFile = (track === 'ai' || track === 'aiot') ? 'ai-review-system.md' : 'review-system.md';
   const systemPrompt = loadPrompt(reviewFile);
 
   send({ type: 'start', total: labs.length });

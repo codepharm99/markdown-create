@@ -148,6 +148,8 @@
   <button id="btn-batch-approve" class="queue-btn" style="background:#238636;color:#fff;" onclick="batchApproveReview()">✓ Одобрить ревью (<span id="s-review-count">0</span>)</button>
   <button id="queue-btn-iot" class="queue-btn start" onclick="toggleQueue('iot')">▶ IoT</button>
   <button onclick="runBatchReview('iot')" class="queue-btn" style="background:#3a1f6e;color:#fff;">🔍 IoT</button>
+  <button id="queue-btn-aiot" class="queue-btn start" onclick="toggleQueue('aiot')">▶ AIoT</button>
+  <button onclick="runBatchReview('aiot')" class="queue-btn" style="background:#3a1f6e;color:#fff;">🔍 AIoT</button>
   <button id="queue-btn-ai"  class="queue-btn start" onclick="toggleQueue('ai')">▶ AI</button>
   <button onclick="runBatchReview('ai')"  class="queue-btn" style="background:#3a1f6e;color:#fff;">🔍 AI</button>
   <button id="btn-export-md" class="queue-btn" style="background:#0969da;color:#fff;" onclick="exportAllMd()">📁 Export .md</button>
@@ -161,6 +163,7 @@
     <div id="filters">
       <button class="filter-btn active" onclick="setFilter('all', this)">Все</button>
       <button class="filter-btn" onclick="setFilter('iot', this)">IoT</button>
+      <button class="filter-btn" onclick="setFilter('aiot', this)">AIoT</button>
       <button class="filter-btn" onclick="setFilter('ai', this)">AI</button>
       <button class="filter-btn" onclick="setFilter('9', this)">9кл</button>
       <button class="filter-btn" onclick="setFilter('10', this)">10кл</button>
@@ -251,7 +254,7 @@ let selectedId = null;
 let checkedIds = new Set();
 let activeTab = 'method';
 let filterVal = 'all';
-let queueRunning = { iot: false, ai: false };
+let queueRunning = { iot: false, ai: false, aiot: false };
 
 const STATUS_ICON = {
   pending: '○', generating: '⟳', review: '👁', approved: '✓',
@@ -274,7 +277,7 @@ async function pollStats() {
     const pApproved   = stats.approved / total * 100;
     const pReview     = stats.review   / total * 100;
     const generating  = labs.filter ? 0 : 0; // comes from lab list poll
-    const pGenerating = (queueRunning.iot || queueRunning.ai) ? 2 : 0; // pulse if running
+    const pGenerating = (queueRunning.iot || queueRunning.ai || queueRunning.aiot) ? 2 : 0; // pulse if running
 
     document.getElementById('pb-approved').style.width   = `${pApproved}%`;
     document.getElementById('pb-review').style.left      = `${pApproved}%`;
@@ -287,12 +290,14 @@ async function pollStats() {
     document.getElementById('progress-tooltip').textContent =
       `✓ ${stats.approved} одобрено · 👁 ${stats.review} ревью · ${stats.generated - stats.approved - stats.review} прочих · всего ${total}`;
     queueRunning = stats.queueRunning;
-    const btnIot = document.getElementById('queue-btn-iot');
-    const btnAi  = document.getElementById('queue-btn-ai');
-    if (queueRunning.iot) { btnIot.textContent = '⏸ IoT'; btnIot.className = 'queue-btn pause'; }
-    else                  { btnIot.textContent = '▶ IoT'; btnIot.className = 'queue-btn start'; }
-    if (queueRunning.ai)  { btnAi.textContent  = '⏸ AI';  btnAi.className  = 'queue-btn pause'; }
-    else                  { btnAi.textContent  = '▶ AI';  btnAi.className  = 'queue-btn start'; }
+    const TRACK_BTN_LABEL = { iot: 'IoT', ai: 'AI', aiot: 'AIoT' };
+    for (const t of ['iot', 'aiot', 'ai']) {
+      const btn = document.getElementById('queue-btn-' + t);
+      if (!btn) continue;
+      const lbl = TRACK_BTN_LABEL[t];
+      if (queueRunning[t]) { btn.textContent = '⏸ ' + lbl; btn.className = 'queue-btn pause'; }
+      else                 { btn.textContent = '▶ ' + lbl; btn.className = 'queue-btn start'; }
+    }
   } catch (e) {}
 }
 
@@ -353,14 +358,18 @@ function renderLabItem(l) {
 function renderList() {
   const filtered = labs.filter(l => {
     if (filterVal === 'all') return true;
-    if (filterVal === 'iot' || filterVal === 'ai') return l.track === filterVal;
+    if (filterVal === 'iot' || filterVal === 'ai' || filterVal === 'aiot') return l.track === filterVal;
     if (filterVal === '9' || filterVal === '10' || filterVal === '11') return String(l.class) === filterVal;
     if (filterVal === 'review') return l.status === 'review';
     if (filterVal === 'error') return l.status === 'error';
     return true;
   });
 
-  const TRACK_LABEL = { iot: 'IoT (Arduino / ESP32)', ai: 'Жасанды интеллект' };
+  const TRACK_LABEL = {
+    iot:  'IoT (Arduino / ESP32)',
+    aiot: 'AIoT (Teachable Machine + Arduino / ESP32)',
+    ai:   'Жасанды интеллект',
+  };
   let html = '';
 
   const tracks = [...new Set(filtered.map(l => l.track))];
